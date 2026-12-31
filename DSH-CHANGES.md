@@ -132,3 +132,22 @@
 - 嵌入版只支持 Wi-Fi ADB（通过 get-serialno 解析 host:port）；USB OTG 场景 serial 不是 host:port 会解析失败。
 - 旧版远程控制（1.18）的类仍在 dex 中但不再被调用。
 - libadb 首次连接偶发 30s 超时的问题同为 SendAdbCommands，可能存在。
+
+---
+
+# 2027-01-01 03:05 更新：音频 + 设置项接入 + 部署自愈
+
+- **部署改为甲壳虫自己的 adb CLI**：`ProcessBuilder(files/adb, -t N, get-serialno / push / shell …)`，不再用 libadb 的 `SendAdbCommands`（libadb 首次连接偶发挂 30s，绕开）。
+- **server 以 setsid 脱离 adb 会话启动**（`setsid sh -c '<cmd> >/data/local/tmp/scrcpy501_server.log 2>&1' &`）；数据面是 client 直连 `111:7007`。起因：`adb64` 在起 server 后 ~1.5s 会消失（112 logcat 同刻有 `libadbmdns_linu … avc denied bind … app=com.didjdk.adbhelper`），导致 adb shell 流断 → server 被杀。
+- **自愈**：SharedPreferences `embed_remote` 记 `serial:<prefix>`；`get-serialno` 失败（transport 丢失）时 `files/adb start-server` + `connect <saved>`，之后一律 `-s <serial>`。
+- **音频**：默认开启，`audio=true audio_codec=raw`。实测 Audio Codec ID `0x00726177` 收到、dumpsys audio 见本 app `AudioTrack state:started usage=USAGE_MEDIA`。h0 页面没有音频开关 → 默认开。
+- **设置项接入**：
+  - `fullScreen` → immersive / 普通（读 extra）
+  - `keepAspectRatio`（画面比例）→ 等比居中 / 拉伸铺满
+  - `navigation`（0 悬浮 / 1 底部 / 2 不显示）→ 代码创建的 3 键导航条（返回/主页/多任务 → sendKeyevent BACK/HOME/APP_SWITCH）；默认 0 悬浮已验证可见
+  - `turnScreenOff`（熄屏控制）→ 收到首个 session packet 后 `engine.setDisplayPower(false)`；退出时 `setDisplayPower(true)`+`KEYCODE_WAKEUP` 还原（避免与 server 启动时 powerOn 抢顺序）
+  - `bitRate` / `maxSize` 传给 server；`COMPATIBLE_MODE`（旧版=截图轮询兼容模式）**未实现**。
+- **server 修改**：`Controller.startKeepActiveThread()` 在 `keepDisplayPowerOff` 为真时跳过 `userActivity`（否则熄屏后又被 keep_active 唤醒）；`keepDisplayPowerOff` 改 volatile。
+- **实测**（112→111）：点「连接」→ options `fullScreen=true turnScreenOff=true …` → server 起、All sockets connected、Audio Codec ID 0x00726177、AudioTrack started；截图见右侧悬浮导航条「返回/主页/多任务」、状态栏隐藏（fullScreen immersive）。
+- **熄屏控制未生效**：server 日志已打 `Device display turned off`（SurfaceControl setDisplayPowerMode），但 111 `dumpsys power` 仍 Awake/ON、screencap 2.67MB 有画面 → **MIUI 上 setDisplayPower(false) 没实际熄屏**。未解决，待查其它 API。
+- 最终包：`adbhelper-1.4.0-arm64-scrcpy501.apk`，16,738,247 B，SHA-256 `9BF4FEF0896BE01F71B55419F7A9209E58E804F1DE113BF0F995BE1C610E0E13`；server asset 735,482 B（keepActive 修复后重建）。

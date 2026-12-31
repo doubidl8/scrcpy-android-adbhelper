@@ -107,7 +107,7 @@ public class Controller implements AsyncProcessor, VirtualDisplayListener {
     private final MotionEvent.PointerProperties[] pointerProperties = new MotionEvent.PointerProperties[PointersState.MAX_POINTERS];
     private final MotionEvent.PointerCoords[] pointerCoords = new MotionEvent.PointerCoords[PointersState.MAX_POINTERS];
 
-    private boolean keepDisplayPowerOff;
+    private volatile boolean keepDisplayPowerOff;
 
     // Used for resetting video encoding on RESET_VIDEO message or for sending camera controls
     private SurfaceCapture surfaceCapture;
@@ -253,7 +253,9 @@ public class Controller implements AsyncProcessor, VirtualDisplayListener {
                 while (true) {
                     Thread.sleep(KEEP_ACTIVE_INTERVAL_MS);
                     int actionDisplayId = getActionDisplayId();
-                    if (actionDisplayId != Device.DISPLAY_ID_NONE) {
+                    // Do not feed userActivity while the display was explicitly turned off
+                    // (SET_DISPLAY_POWER off): it would immediately wake the screen again.
+                    if (actionDisplayId != Device.DISPLAY_ID_NONE && !keepDisplayPowerOff) {
                         Device.keepActive(actionDisplayId);
                     }
                 }
