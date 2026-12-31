@@ -149,5 +149,8 @@
   - `bitRate` / `maxSize` 传给 server；`COMPATIBLE_MODE`（旧版=截图轮询兼容模式）**未实现**。
 - **server 修改**：`Controller.startKeepActiveThread()` 在 `keepDisplayPowerOff` 为真时跳过 `userActivity`（否则熄屏后又被 keep_active 唤醒）；`keepDisplayPowerOff` 改 volatile。
 - **实测**（112→111）：点「连接」→ options `fullScreen=true turnScreenOff=true …` → server 起、All sockets connected、Audio Codec ID 0x00726177、AudioTrack started；截图见右侧悬浮导航条「返回/主页/多任务」、状态栏隐藏（fullScreen immersive）。
-- **熄屏控制未生效**：server 日志已打 `Device display turned off`（SurfaceControl setDisplayPowerMode），但 111 `dumpsys power` 仍 Awake/ON、screencap 2.67MB 有画面 → **MIUI 上 setDisplayPower(false) 没实际熄屏**。未解决，待查其它 API。
+- **熄屏控制：2027-01-01 03:08 补测，实际已生效（此前「未生效」为误判，已更正）**：在甲壳虫设置页勾「熄屏控制」→ 点「连接」后，111 的 `dumpsys SurfaceFlinger --displays` 于 03:07:55 从 `powerMode=On` 变为 `powerMode=Off`，每秒采样持续 Off 30 秒以上（03:07:55 → 03:08:25，整个连接期间）；同时 112 上镜像画面仍在刷新（3 张相隔截图哈希各不相同，见下图），说明关屏的同时投屏不断。退出远程控制（Back）后 111 `powerMode` 恢复 `On`（CleanUp restore），112 设置里「熄屏控制」开关已还原 false。
+  - 误判原因：当时用 `dumpsys power` 的 `mWakefulness=Awake` 与 `screencap` 2.67MB 有画面来判「没熄屏」。但 SurfaceControl.setDisplayPowerMode 直接改 SurfaceFlinger 的显示电源模式，**不会同步 PowerManager 的 wakefulness**；screencap 走 SurfaceFlinger 抓帧，面板断电时也能截到内容；`dumpsys display` 的 `mScreenState` 同样仍是 ON。**判据应看 `dumpsys SurfaceFlinger --displays | grep powerMode`**。
+  - 证据截图：`D:\.dsh\projects\adbhelper-remote41\shots\verify_offset_112_c.png`（关屏期间 112 镜像仍在显示 111 的 B 站视频画面）。
+  - 安装验证：112 上 base.apk 的 SHA-256 = `9BF4FEF0896BE01F71B55419F7A9209E58E804F1DE113BF0F995BE1C610E0E13`，与 release/dist 一致 → 结论对本 release 包有效，无需重打包。
 - 最终包：`adbhelper-1.4.0-arm64-scrcpy501.apk`，16,738,247 B，SHA-256 `9BF4FEF0896BE01F71B55419F7A9209E58E804F1DE113BF0F995BE1C610E0E13`；server asset 735,482 B（keepActive 修复后重建）。
