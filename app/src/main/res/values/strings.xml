@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">scrcpy 4.1</string>
+    <string name="app_name">ADB 远程控制</string>
 
     <!-- Connection section -->
     <string name="section_connection">连接</string>
@@ -41,7 +41,7 @@
     <!-- Advanced section -->
     <string name="section_advanced">高级选项</string>
     <string name="switch_sync_rotation">自动同步横竖屏（跟随本设备旋转受控端）</string>
-    <string name="switch_stay_awake">保持唤醒（防止被控设备休眠）</string>
+    <string name="switch_stay_awake">保持活跃（模拟用户活动，防止被控设备息屏）</string>
     <string name="switch_screen_off">熄屏镜像（连接后关闭被控设备屏幕）</string>
     <string name="switch0">仅观看（禁用对被控设备的触控和输入）</string>
     <string name="switch1">显示导航栏（被控设备无虚拟导航栏时开启）</string>

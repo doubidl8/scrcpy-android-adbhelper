@@ -883,8 +883,13 @@ public class Controller implements AsyncProcessor, VirtualDisplayListener {
 
     private void resetVideo() {
         if (surfaceCapture != null) {
-            Ln.i("Video capture reset");
-            surfaceCapture.getCaptureControl().reset(CaptureControl.RESET_REASON_CLIENT_RESET);
+            // getCaptureControl() may still be null if the client requests a reset
+            // (e.g. on surface change) before SurfaceCapture.init() has completed.
+            CaptureControl control = surfaceCapture.getCaptureControl();
+            if (control != null) {
+                Ln.i("Video capture reset");
+                control.reset(CaptureControl.RESET_REASON_CLIENT_RESET);
+            }
         }
     }
 

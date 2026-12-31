@@ -2,14 +2,14 @@ apply plugin: 'com.android.application'
 
 android {
     namespace = 'org.las2mile.scrcpy'
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "org.las2mile.scrcpy"
         minSdk = 21
-        targetSdk = 37
-        versionCode 40103
-        versionName "5.0.1"
+        targetSdk = 36
+        versionCode 50001
+        versionName "5.0.1-adbhelper.1"
         testInstrumentationRunner "android.support.test.runner.AndroidJUnitRunner"
     }
 

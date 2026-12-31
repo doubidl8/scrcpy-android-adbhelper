@@ -450,6 +450,9 @@ class SendCommands {
             }
             append(" control=").append(control)
             append(" stay_awake=").append(stayAwake)
+            // stay_awake is a no-op in this server; keep_active periodically calls
+            // PowerManager.userActivity() on the target so it does not fall asleep.
+            append(" keep_active=").append(stayAwake)
             append(" cleanup=false")
             append(" send_device_meta=true")
             append(" send_frame_meta=true")
@@ -798,4 +801,3 @@ class SendCommands {
         }
     }
 }
-
