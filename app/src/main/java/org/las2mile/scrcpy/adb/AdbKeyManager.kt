@@ -41,6 +41,32 @@ object AdbKeyManager {
     fun getKeyPair(context: Context): AdbKeyPair {
         cachedKeyPair?.let { return it }
 
+        // ADBHelper embedded mode: reuse ADBHelper's own adb key (already authorized
+        // on the target device) instead of generating a new one.
+        try {
+            val helperKey = File(File(context.filesDir, "home/.android"), "adbkey")
+            if (helperKey.isFile && helperKey.length() > 0) {
+                val pem = helperKey.readText()
+                val b64 = pem
+                    .replace("-----BEGIN PRIVATE KEY-----", "")
+                    .replace("-----END PRIVATE KEY-----", "")
+                    .replace("\\s+".toRegex(), "")
+                val der = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                val privateKey = KeyFactory.getInstance("RSA")
+                    .generatePrivate(PKCS8EncodedKeySpec(der))
+                val crt = privateKey as RSAPrivateCrtKey
+                val pubKey = KeyFactory.getInstance("RSA")
+                    .generatePublic(RSAPublicKeySpec(crt.modulus, crt.publicExponent))
+                val cert = generateCertificate(privateKey, pubKey)
+                val result = AdbKeyPair(privateKey, cert)
+                cachedKeyPair = result
+                Log.d(TAG, "Using ADBHelper's adbkey (embedded mode)")
+                return result
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to use ADBHelper adbkey, falling back to own key: ${e.message}")
+        }
+
         val privFile = context.getFileStreamPath(PRIV_KEY_FILE)
         val certFile = context.getFileStreamPath(CERT_FILE)
 
@@ -154,4 +180,3 @@ object AdbKeyManager {
         }
     }
 }
-

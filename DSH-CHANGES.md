@@ -82,3 +82,53 @@
 - 重新构建的 server APK：`server/build/outputs/apk/release/server-release-unsigned.apk`（735470 B）→ 复制为 `app/src/main/assets/scrcpy-server.jar`
 - libadb-android 3.1.1（Maven `com.github.MuntashirAkon:libadb-android`）源码只读参考：`D:\.dsh\tmp\libadb-android`（tag 3.1.1）
 - 甲壳虫改版（稳定版，不变）：<https://github.com/doubidl8/adbhelper-arm64-fix/releases/tag/v1.3.1-arm64-sigbypass>
+
+---
+
+# 2027-01-01 02:55 更新：真正替换甲壳虫内的远程控制（嵌入版，单 APK）
+
+用户澄清：不是要独立 App，而是「把甲壳虫里的 scrcpy 换成最新版」。于是把 5.0.1 客户端**嵌入甲壳虫改版 APK**，甲壳虫远程控制面板点「连接」直接启动新实现（`EmbedRemoteActivity`），旧的 1.18 客户端不再被调用。
+
+## 新增/改动的 fork 代码
+
+- 新包 `app/src/main/java/com/didjdk/adbhelper/embed/`：
+  - `EmbedEngine.kt`：由 `Scrcpy.kt`（Service）改写的纯类（构造传 Context，去掉 Binder/Service/stopSelf），连接/解码/控制/keep-active 逻辑不变。由 `D:\.dsh\projects\adbhelper-remote41\tools\make_embed_engine.py` 生成。
+  - `EmbedRemoteActivity.kt`：**纯代码 UI**（FrameLayout + SurfaceView + 触摸→`engine.touchevent`）的 Activity，不依赖任何 layout/字符串资源（这样才能塞进甲壳虫的资源表）。流程：读 h0 的 Intent extras → `resolveSerial()` → `SendCommands.SendAdbCommands(...)` 部署 server（5.0.1，keep_active=true）→ `EmbedEngine.start(...)` → 等 socket → `applyLayout()` 按远端分辨率等比缩放 SurfaceView（`loadNewRotation` 里再调）。
+- `AdbKeyManager.getKeyPair()`：嵌入模式下优先读甲壳虫自己的 `files/home/.android/adbkey`（PEM PKCS8 → DER 私钥 → 自签证书），复用目标机已授权的 key（免重新授权）；读不到回退原逻辑（自生成 priv.key）。
+- `SendCommands.kt`：去掉 8 处 `R.string.*` 调用（甲壳虫的资源表里没有 fork 的 string id），改字面量错误信息。
+
+## 甲壳虫改版 APK 的改法（apktool 2.11.1，基于已发布的 v1.3.1-arm64-sigbypass APK）
+
+- 解码目录：`D:\.dsh\projects\adbhelper-remote41\keywork\ah_decoded`
+- `AndroidManifest.xml`：新增
+  `<activity android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" android:name="com.didjdk.adbhelper.embed.EmbedRemoteActivity" android:theme="@style/j"/>`
+- `smali/c/c/a/v3/p.smali`：h0「连接」按钮的 Runnable 里
+  `const-class v3, Lcom/didjdk/adbhelper/RemoteActivity;` → `const-class v3, Lcom/didjdk/adbhelper/embed/EmbedRemoteActivity;`
+  （旧 `RemoteActivity.smali` 原样保留、不调用；h0 的其它 lambda 也不执行）
+- `apktool.yml`：`versionCode 17→18`，`versionName 1.3.1→1.4.0`
+- `assets/scrcpy_server`：替换为 fork 重建的 **5.0.1 server**（735,470 B）
+- `lib/`：保持改版的 libadbhelper.so（sigbypass ret 补丁）
+- apktool `b` 重建后（`keywork/ah_built.apk`），`tools/embed_pack.py` 再把 fork `app-debug.apk` 的 classes.dex..classes9.dex 作为 **classes2.dex..classes10.dex** 加入（共 10 个 dex；我们的 embed 类在 fork 的 classes.dex 即新包的 classes2.dex 里）。assets 同时替换为 5.0.1 server。
+- 用同一 keystore/apksigner 签名 → 最终 `D:\.dsh\projects\adbhelper-remote41\dist\adbhelper-1.4.0-arm64-scrcpy501.apk`
+
+## 实测（112 魅族 21 Pro → 111 Xiaomi M2102J2SC，2027-01-01 02:39–02:52）
+
+1. 甲壳虫 ConnectActivity 输入 `11.1.1.111` → 连接 → 已连接2个设备 → 点 M2102J2SC 卡片 → 远程控制 tab → 点「连接」。
+2. logcat：`EmbedRemote: intent extra: ADB = adb -t 2 `（**不是地址而是命令前缀**）→ `get-serialno output: 11.1.1.111:5555` → `SendAdbCommands res=0 err=null` → `socket wait ok=true` → 焦点 = `com.didjdk.adbhelper/com.didjdk.adbhelper.embed.EmbedRemoteActivity`。
+3. screencap 显示 111 的 B 站 Minecraft 视频（1080x2340 / 2340x1080 随目标旋转），MediaCodec avc 解码正常。
+4. keep_active：111 `screen_off_timeout=15000`，空闲 30s → `mWakefulness=Awake`；`mLastUserActivityTime` 与 uptime 对比：t0 0.6s、+15s 0.0s、+30s 3.2s → 持续被刷新。测完已恢复 111 `screen_off_timeout=300000`。
+5. 点镜像区域无异常/不崩（未逐一验证按键效果）。
+
+## 嵌入版踩坑
+
+- **SurfaceView 不能设背景**：第一版给 `SurfaceView.setBackgroundColor(Color.BLACK)` → 解码正常、SF BLAST 层有 2352x1088 buffer，但 screencap 纯黑。去掉 SurfaceView 的背景（黑底只设父 FrameLayout）→ 画面正常。
+- h0 的 extras：`ADB` = `"adb -t 2 "`（命令前缀）；`bitRate` 是 **String** `"12000000"`（用 getIntExtra 会有 ClassCastException 警告并回退默认值）；`maxSize`=0（原始分辨率，不传 max_size）；`stayAwake` extra 默认 false——嵌入版固定用 `KEEP_ACTIVE=true`。
+- 地址解析：`ProcessBuilder(filesDir/adb, -t, 2, get-serialno)`（HOME/TMPDIR 设为 filesDir/home…），必须在 app 进程里跑（同 uid）连 app 自己的 adb server。**坑**：若 5037 上是 root 起的 adb server（如测试时 `su -c ./adb` 手动起的），app 的子进程连不上会自己另起一个空 server（"daemon not running; starting now"）。处理：`su -c ./adb kill-server` → force-stop app → 重启，让 app 自己起 adb64。
+- apktool 重建后 classes.dex 重新生成（大小略变 1.84MB），资源 id 等由 apktool 保持。
+
+## 未决/限制（嵌入版）
+
+- 仅验证了 远程控制→连接→镜像显示→保活→点击不崩；甲壳虫旧远程控制的「全屏显示/熄屏控制/兼容模式/导航栏位置」等 UI 选项未接入（嵌入版用固定参数：h264、bitrate=12M（读 extras）、原始分辨率、无音频、控制开、一直保活）。全屏 immersive 已做。
+- 嵌入版只支持 Wi-Fi ADB（通过 get-serialno 解析 host:port）；USB OTG 场景 serial 不是 host:port 会解析失败。
+- 旧版远程控制（1.18）的类仍在 dex 中但不再被调用。
+- libadb 首次连接偶发 30s 超时的问题同为 SendAdbCommands，可能存在。

@@ -467,8 +467,7 @@ class SendCommands {
                 Log.e(TAG, "adbWrite unexpected exception", e)
                 status = 2
                 if (lastError == null) {
-                    lastError = context?.getString(R.string.err_execution_exception, e.message)
-                        ?: ("Execution exception: " + e.message)
+                    lastError = "Execution exception: " + e.message
                 }
             }
         })
@@ -487,8 +486,7 @@ class SendCommands {
         if (count == 300) {
             status = 2
             if (lastError == null) {
-                lastError = context?.getString(R.string.err_deploy_timeout)
-                    ?: "Connection or server deployment timed out (30s)"
+                lastError = "Connection or server deployment timed out (30s)"
             }
         }
         return status
@@ -554,7 +552,7 @@ class SendCommands {
                 Log.d(TAG, "TLS ADB session established with $targetHost:$targetAdbPort")
             } catch (e: io.github.muntashirakon.adb.AdbPairingRequiredException) {
                 status = 2
-                lastError = context?.getString(R.string.err_not_paired) ?: "Device not paired! Please pair first."
+                lastError = "Device not paired! Please pair first."
                 return
             } catch (e: Exception) {
                 Log.w(TAG, "TLS connection failed (${e.message}), trying legacy ADB...", e)
@@ -573,8 +571,7 @@ class SendCommands {
                 Log.d(TAG, "Legacy ADB session established with $targetHost:$targetAdbPort")
             } catch (e: ConnectException) {
                 status = 2
-                lastError = context?.getString(R.string.err_connection_refused, targetHost, targetAdbPort)
-                    ?: "Connection to $targetHost:$targetAdbPort refused."
+                lastError = "Connection to $targetHost:$targetAdbPort refused."
                 return
             } catch (e: Exception) {
                 if (targetAdbPort == 5555) {
@@ -588,18 +585,16 @@ class SendCommands {
                         session = ModernSession(modernConn)
                     } catch (pe: io.github.muntashirakon.adb.AdbPairingRequiredException) {
                         status = 2
-                        lastError = context?.getString(R.string.err_not_paired) ?: "Device not paired! Please pair first."
+                        lastError = "Device not paired! Please pair first."
                         return
                     } catch (te: Exception) {
                         status = 2
-                        lastError = context?.getString(R.string.err_cannot_connect, targetHost, targetAdbPort, te.message)
-                            ?: "Cannot connect to $targetHost:$targetAdbPort: ${te.message}"
+                        lastError = "Cannot connect to $targetHost:$targetAdbPort: ${te.message}"
                         return
                     }
                 } else {
                     status = 2
-                    lastError = context?.getString(R.string.err_cannot_connect, targetHost, targetAdbPort, e.message)
-                        ?: "Cannot connect to $targetHost:$targetAdbPort: ${e.message}"
+                    lastError = "Cannot connect to $targetHost:$targetAdbPort: ${e.message}"
                     return
                 }
             }
@@ -617,8 +612,7 @@ class SendCommands {
             } catch (e: Exception) {
                 Log.e(TAG, "Deploying server failed", e)
                 status = 2
-                lastError = context?.getString(R.string.err_deploy_failed, e.message)
-                    ?: "Failed to deploy server: ${e.message}"
+                lastError = "Failed to deploy server: ${e.message}"
                 try {
                     session.close()
                 } catch (ignored: Exception) {}
