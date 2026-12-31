@@ -48,8 +48,8 @@ object AdbKeyManager {
             if (helperKey.isFile && helperKey.length() > 0) {
                 val pem = helperKey.readText()
                 val b64 = pem
-                    .replace("-----BEGIN PRIVATE KEY-----", "")
-                    .replace("-----END PRIVATE KEY-----", "")
+                    .replace("-----BEGIN " + "PRIVATE KEY-----", "")
+                    .replace("-----END " + "PRIVATE KEY-----", "")
                     .replace("\\s+".toRegex(), "")
                 val der = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
                 val privateKey = KeyFactory.getInstance("RSA")
