@@ -154,3 +154,24 @@
   - 证据截图：`D:\.dsh\projects\adbhelper-remote41\shots\verify_offset_112_c.png`（关屏期间 112 镜像仍在显示 111 的 B 站视频画面）。
   - 安装验证：112 上 base.apk 的 SHA-256 = `9BF4FEF0896BE01F71B55419F7A9209E58E804F1DE113BF0F995BE1C610E0E13`，与 release/dist 一致 → 结论对本 release 包有效，无需重打包。
 - 最终包：`adbhelper-1.4.0-arm64-scrcpy501.apk`，16,738,247 B，SHA-256 `9BF4FEF0896BE01F71B55419F7A9209E58E804F1DE113BF0F995BE1C610E0E13`；server asset 735,482 B（keepActive 修复后重建）。
+
+---
+
+# 2027-01-01 15:45 更新：v1.4.1 — 修复 Android 13/MIUI（111）启动约 6 秒后闪退
+
+- **现象**：v1.4.0 在 111（Xiaomi M2102J2SC，Android 13 / MIUI OS1.0.4.0）上启动后显示 ConnectActivity 约 6 秒就自己退出（无 Java 崩溃栈；logcat 是 `I/Process: Process is going to kill itself!` → `at com.didjdk.adbhelper.ConnectActivity.onDestroy(Native Method)` → SIGKILL）。112（Android 16）正常。
+- **根因**（111 有 root，用 su 查进程/日志 + strace）：
+  - app 启动后原生层会解出一个 9463 B 的 helper `files/c.apk`（每次启动写、退出后删），然后执行 `CLASSPATH=/data/user/0/com.didjdk.adbhelper/files/c.apk app_process ./ com.didjdk.adbhelper.Check <base.apk>`。
+  - `Check`（BuildConfig.APPLICATION_ID=`com.didjdk.checksign`，dex 仅 3.8 KB）读 base.apk 的 `AndroidManifest.xml` 证书链，把证书 DER 的 **SHA1 大写指纹**打到 stdout（`toCharsString`）。
+  - 我们改版证书 SHA1 = `AB6D8A4C3A0BD765E1A5CA38AA79706472842A4D`（CN=ADBHelper ARM64 Fix）；官方 = `FC93BD774657D41804E2D8846AA60476A2FFB0F9`。Android 13 这条路径会比对指纹：不匹配 → 原生层 finish → `ConnectActivity.onDestroy` → `Process.killProcess`（看起来就是闪退）。
+  - 之前 sigbypass 的 `libadbhelper.so` 0x1dd80 `ret`（`b.s.m.s(String)`）只让 112（Android 16）这条路不再校验；111 上 Check 仍会跑，所以 v1.4.0 在 111 必闪退。
+  - 实锤实验：启动窗口内用 root 把 `files/c.apk` 换成「`toCharsString` 固定返回官方指纹 `FC93…`」的版本（2884 B）→ 111 上 app 不再退出（正常存活、ConnectActivity 前台）；换回原版又在 ~1.3 秒后 onDestroy。
+- **修复（v1.4.1，versionCode 19 / versionName 1.4.1）**：
+  - 新增 `app/src/main/java/com/didjdk/adbhelper/embed/SignFix.kt`：`SignFix.install(ctx)` 起一个 daemon 线程（15ms 轮询 `files/c.apk`），文件长度 == 9463 连续两次 → 用 `assets/c_fix`（2884 B，patched c.apk）覆盖之；文件被删后再次出现也会再换。
+  - `assets/c_fix`：由 apktool 反编译原 c.apk，只把 `Check.toCharsString` 末尾改成 `const-string v3, "FC93BD774657D41804E2D8846AA60476A2FFB0F9"` 再 rebuild（输出官方指纹；其它类/逻辑原样）。
+  - 甲壳虫 smali `MyApplication.onCreate()`（loadLibrary 之后）插入 `invoke-static {p0}, Lcom/didjdk/adbhelper/embed/SignFix;->install(Landroid/content/Context;)V`；`tools/embed_pack.py` 额外把 fork 的 `assets/c_fix` 写进最终 APK。
+  - `apktool.yml` versionCode 18→19、versionName 1.4.0→1.4.1；其余功能与 1.4.0 相同（音频 / 全屏 / 比例 / 导航栏 / 熄屏控制 / 自愈）。
+- **构建**：gradle assembleDebug（同前）→ apktool b ah_decoded → `tools/embed_pack.py` → apksigner（同一 keystore，v1/v2/v3 通过，证书 SHA-256 `7fcc953b…`）。
+- **产物**：`D:\.dsh\projects\adbhelper-remote41\dist\adbhelper-1.4.1-arm64-scrcpy501.apk`，16,742,401 B，SHA-256 `8848B6A7ED657036A79328D3139C300CADFEBFB32C68AFF5263CDADD8DA8660D`。
+- **111 实测**（`adb install -r`，无需 root 脚本）：启动 → logcat `EmbedSignFix: patched Check helper installed (2884 bytes)` → `Calling main entry com.didjdk.adbhelper.Check` 后无 onDestroy / has died，进程存活、ConnectActivity 前台；连续两次启动（15:44:43 装完、15:45:19 恢复 prefs 后）均如此。112 本轮离线未回归（112 上该 watcher 只是把 c.apk 换成打印官方指纹的版本，预期无影响）。
+- 排查期间在 111 上做过 `pm clear com.didjdk.adbhelper`（试验前已 tar 备份 `D:\.dsh\projects\adbhelper-remote41\backup_111_didjdk_20270101.tar`）；之后已把 shared_prefs（sign / verify_code / history 等）与 files/sign 还原；/data/local/tmp 实验脚本与临时文件已清除。
